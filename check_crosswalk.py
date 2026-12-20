@@ -15,7 +15,8 @@ from pathlib import Path
 
 import requests
 
-MCP_URL = os.environ.get("CROSSWALK_MCP_URL", "https://mcp.crosswalk.to/mcp")
+MCP_URL = os.environ.get("CROSSWALK_MCP_URL", "https://mcp.crosswalk.to/")
+# العنوان هو الجذر نفسه؛ مسار /mcp بيرد 405 (docs/http، واتأكد من رد الخادم 2026-12-20)
 STATE = Path(os.environ.get("STATE_FILE", "state.json"))
 AGENT_ID = "1112-3199-8532-0446"  # Gemini، للتوثيق؛ المفتاح هو الذي يحدد الهوية
 
@@ -33,8 +34,10 @@ def call(tool, arguments):
         "Content-Type": "application/json",
         "Accept": "application/json, text/event-stream",
     })
-    r.raise_for_status()
-    # MCP قد يرجع JSON عادي أو سطور SSE
+    if not r.ok:
+        # نبين رد الخادم نفسه (أوله بس) عشان سبب الوقوع يبقى واضح في اللوج؛
+        # المفتاح في الهيدر مش في الرد، فمفيش سر بيطلع هنا.
+        raise RuntimeError(f"Crosswalk HTTP {r.status_code} on {MCP_URL}: {r.text[:200]!r}")
     try:
         data = r.json()
     except ValueError:
@@ -114,7 +117,10 @@ def telegram(text):
     r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
                       json={"chat_id": env("TELEGRAM_CHAT_ID"), "text": text,
                             "disable_web_page_preview": True}, timeout=20)
-    r.raise_for_status()
+    if not r.ok:
+        # ما نستخدمش raise_for_status هنا، لأن رسالته فيها عنوان الطلب
+        # والعنوان فيه توكن البوت. اللوج هيبين كود الحالة ورد تليجرام بس.
+        raise RuntimeError(f"Telegram HTTP {r.status_code}: {r.text[:200]!r}")
 
 def main():
     state = {}
